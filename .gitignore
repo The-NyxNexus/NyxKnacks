@@ -1,0 +1,12 @@
+# Saved-settings backups, work files and build output
+sv_backup_*
+_Shelf/
+_pending/
+_Art_Source/
+work/
+dist/
+Tests/
+*.zip
+Thumbs.db
+desktop.ini
+.DS_Store
