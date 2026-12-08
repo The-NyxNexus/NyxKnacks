@@ -1,0 +1,36 @@
+# Last updated: December 7, 2026 12:33am Pacific
+## Interface: 120100, 120105, 120107
+## Title: |cfff6d98eNyx|r|cffe0a86aKn|r|cffd48a96ac|r|cffb496e6ks|r
+## Notes: Small helpers in one window: Talent Alert, Macro Spell Fix, Feast and Cauldron Timer, Crest Quest, Demystify and Key Advisor. |cffaaaaaaSlash: /knacks or /nyx|r
+## Author: Nyx
+## IconTexture: Interface\AddOns\NyxKnacks\Art\NyxKnacks_icon
+## Version: 1.0.0
+## SavedVariables: NyxKnacksDB, NyxKnacksTalentDB, NyxKnacksDemystifyDB
+## SavedVariablesPerCharacter: NyxKnacksFeastCharDB, NyxKnacksCrestCharDB, NyxKnacksMacroCharDB
+## X-Curse-Project-Name: NyxKnacks
+## X-Curse-Project-ID: 1857252
+## AddonCompartmentFunc: NyxKnacks_OnAddonCompartmentClick
+
+Core.lua
+ReleaseNotes.lua
+NyxHub.lua
+NyxGuide.lua
+Window.lua
+Modules\Talent\Core.lua
+Modules\Talent\Tab.lua
+Modules\Macro\Core.lua
+Modules\Macro\Tab.lua
+Modules\Feast\Data.lua
+Modules\Feast\Display.lua
+Modules\Feast\Core.lua
+Modules\Feast\Tab.lua
+Modules\Talent\Ready.lua
+Modules\Talent\Banner.lua
+Modules\Crest\Season.lua
+Modules\Crest\Core.lua
+Modules\Crest\Tab.lua
+Modules\Crest\Finder.lua
+Modules\Demystify\Core.lua
+Modules\Demystify\Tab.lua
+Modules\Keys\Core.lua
+Modules\Keys\Tab.lua
