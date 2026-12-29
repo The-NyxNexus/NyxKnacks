@@ -1,5 +1,5 @@
 -- NyxKnacks/Modules/Demystify/Core.lua
--- Last updated: November 15, 2026 9:56pm Pacific
+-- Last updated: December 28, 2026 11:06pm Pacific
 --
 -- Demystify catches Lua errors raised by any addon and prints a
 -- plain-language explanation next to the raw message in chat. When
@@ -380,10 +380,12 @@ local COPY_TEXT_W = 560
 local COPY_MIN_TEXT_H = 40
 local COPY_MAX_SHARE = 0.6
 local COPY_CHROME_H = 64
+-- Room at the right of the text for the scroll bar.
+local COPY_BAR_ROOM = 12
 -- The gap between the explanation and the raw text under it.
-local COPY_EXPLAIN_GAP = 10
-local COPY_TITLE_PLAIN = "Demystify: raw error (select all, then copy)"
-local COPY_TITLE_EXPLAINED = "Demystify: what went wrong, and the raw error to copy"
+local COPY_EXPLAIN_GAP = 14
+local COPY_TITLE_PLAIN = "The raw error: select all, then copy"
+local COPY_TITLE_EXPLAINED = "Explains what went wrong, with the raw error to copy"
 AL.COPY_TEXT_W = COPY_TEXT_W
 
 -- Puts the copy box where the player last dragged it, or at the left side
@@ -404,7 +406,7 @@ local function GetCopyFrame()
     if copyFrame then return copyFrame end
 
     local f = CreateFrame("Frame", "NyxKnacksDemystifyCopyFrame", UIParent, "BackdropTemplate")
-    f:SetSize(COPY_TEXT_W + 60, COPY_MIN_TEXT_H + COPY_CHROME_H)
+    f:SetSize(COPY_TEXT_W + 40, COPY_MIN_TEXT_H + COPY_CHROME_H)
     -- One strata above the NyxKnacks window, so a click on a history row
     -- (which raises that window) cannot leave the box behind it.
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -424,19 +426,8 @@ local function GetCopyFrame()
             NyxKnacksDemystifyDB.copyPos = { x = math.floor(left + 0.5), y = math.floor(top + 0.5) }
         end
     end)
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-            tile = true, tileSize = 32, edgeSize = 32,
-            insets = { left = 11, right = 12, top = 12, bottom = 11 },
-        })
-    end
-
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOP", 0, -16)
-    title:SetText(COPY_TITLE_PLAIN)
-    f.title = title
+    -- f.title is the gray line beside the name: what the box holds.
+    f.title, f.closeButton, f.nameText = NK.UI.DressWindow(f, "Demystify", COPY_TITLE_PLAIN)
 
     -- The explanation, above the raw text. Hidden when there is none.
     local explain = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -450,14 +441,20 @@ local function GetCopyFrame()
 
     -- The text sits in a scroll area, so a long error scrolls instead of
     -- running past the box.
-    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -40)
+    local scroll = CreateFrame("ScrollFrame", nil, f)
+    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -44)
     scroll:SetSize(COPY_TEXT_W, COPY_MIN_TEXT_H)
     f.scroll = scroll
+    local field = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    field:SetPoint("TOPLEFT", scroll, "TOPLEFT", -6, 6)
+    field:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 6, -6)
+    NK.UI.Flat(field, NK.UI.FIELD_BG, NK.UI.FIELD_BORDER)
+    local level = field:GetFrameLevel()
+    if type(level) == "number" then scroll:SetFrameLevel(level + 1) end
 
     local editBox = CreateFrame("EditBox", nil, scroll)
     editBox:SetMultiLine(true)
-    editBox:SetWidth(COPY_TEXT_W)
+    editBox:SetWidth(COPY_TEXT_W - COPY_BAR_ROOM)
     editBox:SetHeight(COPY_MIN_TEXT_H)
     editBox:SetFontObject(ChatFontNormal)
     editBox:SetAutoFocus(false)
@@ -466,19 +463,34 @@ local function GetCopyFrame()
     scroll:SetScrollChild(editBox)
     f.editBox = editBox
 
+    -- A thin bar at the right, shown when the text is taller than the box,
+    -- and the mouse wheel scroll it. The game's own scroll range says how
+    -- far it goes.
+    local function Range()
+        local ok, range = pcall(scroll.GetVerticalScrollRange, scroll)
+        return ok and type(range) == "number" and range or 0
+    end
+    local bar = NK.UI.ScrollBar(scroll, function(offset) scroll:SetVerticalScroll(math.min(Range(), offset)) end)
+    local function Sync()
+        local at = scroll:GetVerticalScroll()
+        bar:Update(type(at) == "number" and at or 0, 0, Range())
+    end
+    scroll:SetScript("OnScrollRangeChanged", Sync)
+    scroll:SetScript("OnVerticalScroll", Sync)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        self:SetVerticalScroll(math.max(0, math.min(Range(), self:GetVerticalScroll() - delta * 30)))
+    end)
+
     -- A hidden copy of the text at the same width, used to measure how
     -- tall the text is.
     local measure = f:CreateFontString(nil, "OVERLAY")
     measure:SetFontObject(ChatFontNormal)
-    measure:SetWidth(COPY_TEXT_W)
+    measure:SetWidth(COPY_TEXT_W - COPY_BAR_ROOM)
     measure:SetWordWrap(true)
     measure:SetJustifyH("LEFT")
     measure:Hide()
     f.measure = measure
-
-    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    closeBtn:SetPoint("TOPRIGHT", -4, -4)
-    closeBtn:SetScript("OnClick", function() f:Hide() end)
 
     PlaceCopyFrame(f)
     copyFrame = f
@@ -537,7 +549,7 @@ local function ShowCopyBox(text, takeFocus, explanation)
         f.title:SetText(COPY_TITLE_PLAIN)
     end
     f.scroll:ClearAllPoints()
-    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -40 - extra)
+    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -44 - extra)
     local shown, full = CopyTextHeight(f, text)
     f.scroll:SetHeight(shown)
     f.editBox:SetHeight(math.max(shown, full))
@@ -728,43 +740,23 @@ local function GetNoticeFrame()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-            tile = true, tileSize = 32, edgeSize = 32,
-            insets = { left = 11, right = 12, top = 12, bottom = 11 },
-        })
-    end
-
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOP", 0, -16)
-    title:SetText("Demystify: too many errors at once")
-    f.title = title
+    -- f.title is the gray line beside the name.
+    f.title, f.closeButton = NK.UI.DressWindow(f, "Demystify", "Too many errors at once")
 
     local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    body:SetPoint("TOPLEFT", 22, -38)
-    body:SetWidth(376)
+    body:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -42)
+    body:SetWidth(380)
     body:SetJustifyH("LEFT")
     body:SetJustifyV("TOP")
     body:SetWordWrap(true)
     f.body = body
 
-    local see = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    see:SetSize(120, 22)
-    see:SetText("See errors")
+    local see = NK.UI.Button(f, 120, 24, "See errors", true)
     see:SetScript("OnClick", function()
         f:Hide()
         NK:OpenTab("demystify")
     end)
     f.seeButton = see
-
-    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    close:SetSize(80, 22)
-    close:SetText("Close")
-    close:SetPoint("LEFT", see, "RIGHT", 8, 0)
-    close:SetScript("OnClick", function() f:Hide() end)
-    f.closeButton = close
 
     noticeFrame = f
     return f
@@ -778,7 +770,7 @@ local function ShowNotice(source, count)
     if type(textHeight) ~= "number" or textHeight <= 0 then textHeight = 120 end
     f:SetHeight(math.floor(textHeight + 92))
     f.seeButton:ClearAllPoints()
-    f.seeButton:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 22, 18)
+    f.seeButton:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 16)
     f:Show()
 end
 AL.ShowNotice = ShowNotice

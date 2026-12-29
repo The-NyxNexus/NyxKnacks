@@ -1,5 +1,5 @@
 -- NyxKnacks/Modules/Crest/Tab.lua
--- Last updated: December 5, 2026 2:08pm Pacific
+-- Last updated: December 28, 2026 11:06pm Pacific
 --
 -- The Crest Quest tab of the NyxKnacks window: the Group Finder Reward
 -- Info checkbox, the bag scan checkbox, the item level line, a table with
@@ -12,30 +12,30 @@ local _, NK = ...
 local AU = NK:Module("crest")
 local UI = NK.UI
 
-local PAGE_WIDTH = 590
-local ROW_HEIGHT = 20       -- height of one crest table row
-local LIST_ROW_HEIGHT = 15  -- height of one line in the source list
-local VISIBLE_LINES = 7     -- most source list lines shown at once
+local PAGE_WIDTH = NK.PAGE_WIDTH
+local ROW_HEIGHT = 22       -- height of one crest table row
+local LIST_ROW_HEIGHT = 18  -- height of one line in the source list
+local VISIBLE_LINES = 11    -- most source list lines shown at once
 local MIN_LINES = 3         -- fewest source list lines shown at once
 local HINT_ROOM = 18        -- room kept under the list for the scroll hint
 local MAX_TIERS = 6         -- crest table rows built (a season may have up to this many tracks)
-local TIER_BUTTON_WIDTH = 100
-local TIER_BUTTON_GAP = 7
+local TIER_BUTTON_WIDTH = 110
+local TIER_BUTTON_GAP = -1 -- joined: neighbors share an edge
 
 -- Crest table columns: heading, x offset, width.
 local COLUMNS = {
-    { "Crest", 0, 185 },
-    { "Needed", 190, 65 },
-    { "You have", 260, 70 },
-    { "Still to earn", 335, 95 },
-    { "Can earn this week", 435, 155 },
+    { "Crest", 0, 230 },
+    { "Needed", 235, 80 },
+    { "You have", 320, 90 },
+    { "Still to earn", 415, 115 },
+    { "Can earn this week", 535, 185 },
 }
 
 -- Source list columns: heading, x offset, width.
 local LIST_COLUMNS = {
-    { "Source", 0, 245 },
-    { "Gives each time", 250, 190 },
-    { "You would need", 445, 145 },
+    { "Source", 0, 300 },
+    { "Gives each time", 305, 220 },
+    { "You would need", 530, 178 },
 }
 
 -- The tab's widgets, filled in when the page is built.
@@ -149,12 +149,13 @@ local function DrawSourceList()
                 r.runs:SetText(line.runsText)
             end
             -- A note line runs across all three columns.
-            r.name:SetWidth(line.kind == "note" and PAGE_WIDTH or LIST_COLUMNS[1][3])
+            r.name:SetWidth(line.kind == "note" and PAGE_WIDTH - UI.SCROLL_BAR_ROOM or LIST_COLUMNS[1][3])
         else
             r:Hide()
         end
     end
     local total = #view.lines
+    ui.scrollBar:Update(view.offset, shown, total)
     if total > shown then
         ui.scrollHint:SetText(("Lines %d to %d of %d. Scroll with the mouse wheel for more."):format(
             view.offset + 1, math.min(total, view.offset + shown), total))
@@ -182,10 +183,7 @@ local function SelectTier(trackName)
     local still = row and row.still or 0
     local build = view.state and view.state.build or 0
     view.lines = trackName and AU.BuildSourceList(trackName, still, build) or {}
-    for _, btn in ipairs(ui.tierButtons) do
-        local selected = btn.track ~= nil and btn.track == trackName
-        pcall(btn.SetBackdropColor, btn, unpack(selected and UI.SELECTED_BG or UI.BUTTON_BG))
-    end
+    UI.MarkChosen(ui.tierButtons, trackName, "track", ui.tierHolder)
     if row then
         ui.sourcesTitle:SetText(("Where to get %s: %d still to earn"):format(row.crestName, row.still))
     else
@@ -294,6 +292,9 @@ local function MakeTierRow(parent, index)
     local r = CreateFrame("Button", nil, parent)
     r:SetSize(PAGE_WIDTH, ROW_HEIGHT)
     r:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -index * ROW_HEIGHT)
+    local wash = r:CreateTexture(nil, "HIGHLIGHT")
+    UI.GradTex(wash, 0.16, 0.02)
+    wash:SetAllPoints(r)
     local icon = r:CreateTexture(nil, "ARTWORK")
     icon:SetSize(16, 16)
     icon:SetPoint("LEFT", r, "LEFT", 0, 0)
@@ -311,7 +312,7 @@ end
 -- Builds one source list line with its three cells.
 local function MakeListRow(parent, index)
     local r = CreateFrame("Frame", nil, parent)
-    r:SetSize(PAGE_WIDTH, LIST_ROW_HEIGHT)
+    r:SetSize(PAGE_WIDTH - UI.SCROLL_BAR_ROOM, LIST_ROW_HEIGHT)
     r:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * LIST_ROW_HEIGHT)
     r:EnableMouse(true)
     r.name = Cell(r, LIST_COLUMNS[1][2], LIST_COLUMNS[1][3], -1)
@@ -337,6 +338,8 @@ local function BuildPage(page)
     local labelWidth = ui.bagCheck.label:GetStringWidth() or 180
     ui.bagCheck:SetPoint("TOPLEFT", page, "TOPLEFT", PAGE_WIDTH - 22 - math.ceil(labelWidth), -2)
 
+    UI.Tooltip(ui.bagCheck, "Include soulbound gear in bags", "Counts the upgrades left on soulbound gear in your bags too, not only on what you wear.")
+
     -- The Group Finder Reward Info checkbox sits just left of it.
     ui.finderCheck = UI.Check(page, "Reward Info in Group Finder",
         function() return AU.FinderInfoEnabled() end,
@@ -344,6 +347,8 @@ local function BuildPage(page)
     local finderWidth = ui.finderCheck.label:GetStringWidth() or 160
     ui.finderCheck:SetPoint("TOPLEFT", page, "TOPLEFT",
         PAGE_WIDTH - 22 - math.ceil(labelWidth) - 18 - 22 - math.ceil(finderWidth), -2)
+
+    UI.Tooltip(ui.finderCheck, "Reward Info in Group Finder", "Adds a Reward Info label to the Group Finder. Point at it to see what each dungeon difficulty gives.")
 
     ui.ilvlLine = UI.Text(page, heading, "", PAGE_WIDTH, -10)
 
@@ -353,7 +358,7 @@ local function BuildPage(page)
     tableFrame:SetSize(PAGE_WIDTH, (MAX_TIERS + 1) * ROW_HEIGHT)
     for _, col in ipairs(COLUMNS) do
         local fs = Cell(tableFrame, col[2], col[3], -4)
-        fs:SetTextColor(0.6, 0.6, 0.6)
+        fs:SetTextColor(unpack(UI.MUTED))
         fs:SetText(col[1])
     end
     ui.tableRows = {}
@@ -370,16 +375,16 @@ local function BuildPage(page)
     ui.frozenLine:SetTextColor(1, 0.6, 0.3)
 
     -- Where to get them.
-    ui.sourcesTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ui.sourcesTitle:SetPoint("TOPLEFT", ui.frozenLine, "BOTTOMLEFT", 0, -12)
-    ui.sourcesTitle:SetWidth(PAGE_WIDTH)
-    ui.sourcesTitle:SetJustifyH("LEFT")
+    ui.sourcesTitle = UI.Section(page, ui.frozenLine, "Where to get them", PAGE_WIDTH, -12)
 
+    ui.tierHolder = CreateFrame("Frame", nil, page)
+    ui.tierHolder:SetSize(PAGE_WIDTH, 20)
+    ui.tierHolder:SetPoint("TOPLEFT", ui.sourcesTitle, "BOTTOMLEFT", 0, UI.SECTION_GAP)
     ui.tierButtons = {}
     for i = 1, MAX_TIERS do
-        local btn = UI.Button(page, TIER_BUTTON_WIDTH, 20, "")
+        local btn = UI.Button(ui.tierHolder, TIER_BUTTON_WIDTH, 20, "")
         if i == 1 then
-            btn:SetPoint("TOPLEFT", ui.sourcesTitle, "BOTTOMLEFT", 0, -8)
+            btn:SetPoint("TOPLEFT", ui.tierHolder, "TOPLEFT", 0, 0)
         else
             btn:SetPoint("TOPLEFT", ui.tierButtons[i - 1], "TOPRIGHT", TIER_BUTTON_GAP, 0)
         end
@@ -392,7 +397,7 @@ local function BuildPage(page)
     listHeader:SetSize(PAGE_WIDTH, LIST_ROW_HEIGHT)
     for _, col in ipairs(LIST_COLUMNS) do
         local fs = Cell(listHeader, col[2], col[3], -1)
-        fs:SetTextColor(0.6, 0.6, 0.6)
+        fs:SetTextColor(unpack(UI.MUTED))
         fs:SetText(col[1])
     end
 
@@ -406,6 +411,10 @@ local function BuildPage(page)
     for i = 1, VISIBLE_LINES do
         ui.listRows[i] = MakeListRow(list, i)
     end
+    ui.scrollBar = UI.ScrollBar(list, function(offset)
+        view.offset = offset
+        DrawSourceList()
+    end)
 
     ui.scrollHint = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     ui.scrollHint:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -4)
@@ -416,7 +425,7 @@ local function BuildPage(page)
     ui.footNote:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 2)
     ui.footNote:SetWidth(PAGE_WIDTH)
     ui.footNote:SetJustifyH("LEFT")
-    ui.footNote:SetTextColor(0.6, 0.6, 0.6)
+    ui.footNote:SetTextColor(unpack(UI.MUTED))
 
     -- Core.lua calls this when gear, currency or bags change; the page is
     -- redrawn only while it is on screen.

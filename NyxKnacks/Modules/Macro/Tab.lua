@@ -1,5 +1,5 @@
 -- NyxKnacks/Modules/Macro/Tab.lua
--- Last updated: November 4, 2026 8:47pm Pacific
+-- Last updated: December 28, 2026 11:06pm Pacific
 --
 -- The Macro Spell Fix tab of the NyxKnacks window: the on or off setting
 -- for this character, a button that checks every bar now, and the list of
@@ -13,8 +13,8 @@ local UI = NK.UI
 -- Layout
 --------------------------------------------------------------------------
 
-local PAGE_WIDTH = 590
-local ROW_HEIGHT = 18
+local PAGE_WIDTH = NK.PAGE_WIDTH
+local ROW_HEIGHT = 22
 local VISIBLE_ROWS = 14
 MS.VISIBLE_ROWS = VISIBLE_ROWS
 
@@ -69,6 +69,8 @@ local function RefreshTab()
         end
     end
 
+    ui.scrollBar:Update(scrollOffset, VISIBLE_ROWS, #found)
+
     if not MS.IsOn() then
         ui.listNote:SetText("The fix is off for this character.")
     elseif #found == 0 then
@@ -88,11 +90,11 @@ MS.RefreshTab = RefreshTab
 -- Creates one list row: a line of text across the page.
 local function MakeRow(parent, index)
     local row = CreateFrame("Frame", nil, parent)
-    row:SetSize(PAGE_WIDTH, ROW_HEIGHT)
+    row:SetSize(PAGE_WIDTH - UI.SCROLL_BAR_ROOM, ROW_HEIGHT)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
     row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.text:SetWidth(PAGE_WIDTH - 8)
+    row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
+    row.text:SetWidth(PAGE_WIDTH - UI.SCROLL_BAR_ROOM)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
     row:Hide()
@@ -110,18 +112,15 @@ local function BuildPage(p)
     ui.onCheck = UI.Check(p, "On for this character", MS.IsOn, MS.SetOn)
     ui.onCheck:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -12)
 
-    ui.rescanButton = UI.Button(p, 140, 22, "Check bars now")
+    ui.rescanButton = UI.Button(p, 140, 24, "Check bars now")
     ui.rescanButton:SetPoint("TOPLEFT", ui.onCheck, "BOTTOMLEFT", 0, -12)
     ui.rescanButton:SetScript("OnClick", function() MS.RequestRescan() end)
+    UI.Tooltip(ui.rescanButton, "Check bars now", "Reads every macro on your action bars again.")
 
-    local header = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    header:SetPoint("TOPLEFT", ui.rescanButton, "BOTTOMLEFT", 0, -14)
-    header:SetWidth(PAGE_WIDTH)
-    header:SetJustifyH("LEFT")
-    header:SetText("Macros on your action bars:")
+    local header = UI.Section(p, ui.rescanButton, "Macros on your action bars", PAGE_WIDTH)
 
     local list = CreateFrame("Frame", nil, p)
-    list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -6)
+    list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, UI.SECTION_GAP + 4)
     list:SetSize(PAGE_WIDTH, ROW_HEIGHT * VISIBLE_ROWS)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(_, delta)
@@ -132,10 +131,13 @@ local function BuildPage(p)
     for i = 1, VISIBLE_ROWS do
         rows[i] = MakeRow(list, i)
     end
+    ui.scrollBar = UI.ScrollBar(list, function(offset)
+        scrollOffset = offset
+        RefreshTab()
+    end)
 
-    ui.listNote = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    ui.listNote:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 4, -4)
-    ui.listNote:SetText("")
+    ui.listNote = UI.Label(p, "", nil, UI.MUTED, PAGE_WIDTH)
+    ui.listNote:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -6)
 end
 
 -- Returns the page (nil until the tab is first shown), its widgets and its

@@ -1,5 +1,5 @@
 -- NyxKnacks/NyxHub.lua
--- Last updated: December 6, 2026 4:35pm Pacific
+-- Last updated: December 20, 2026 2:11am Pacific
 --
 -- NyxNexus: a small window opened with /nyx (or /nexus) that leads to the
 -- two Nyx addons, Studio (looks) and Knacks (helpers). In code it is the
@@ -8,7 +8,7 @@
 -- an older or equal copy does nothing. It uses no addon's private table,
 -- so it works in whichever addon loads it.
 
-local NYXHUB_VERSION = 15
+local NYXHUB_VERSION = 17
 
 local existing = NyxHub
 if type(existing) == "table" and type(existing.version) == "number" and existing.version >= NYXHUB_VERSION then
@@ -359,6 +359,186 @@ function Hub:AddEscapeCatcher(frame)
     self.escapeCatcher = catcher
 end
 
+--------------------------------------------------------------------------
+-- Banner animation
+-- The banner stays the same picture; soft light is drawn over it with the
+-- ADD blend: a glow around the night elf that slowly breathes, star dust
+-- in three groups that swell and fade one after another, small stars that
+-- twinkle, and two faint shooting stars. Each piece is its own texture,
+-- named after the banner art with a suffix (NyxHub_banner_glow and so on)
+-- in the same Art folder. Positions are in the banner art's own pixels
+-- (2340 by 414) and are scaled to the banner's size on screen.
+--------------------------------------------------------------------------
+
+local BANNER_ART_W = 2340
+-- One loop of the twinkles, glow and shooting stars, in seconds.
+local FX_LOOP = 5.76
+-- One loop of the star dust: each of the three groups pulses once in it.
+local DUST_LOOP = 11.52
+local DUST_FADE = 2.6
+
+-- Twinkling stars: x, y, size, and where in the loop it lights (0 to 1).
+local BANNER_TWINKLES = {
+    { 2252.8, 363.9, 10.3, 0.43 },
+    { 2201.7, 262.1, 13.6, 0.582 },
+    { 1147.1, 285.0, 10.7, 0.088 },
+    { 1951.8, 365.8, 12.7, 0.631 },
+    { 999.2, 123.6, 10.5, 0.898 },
+    { 1026.4, 276.3, 14.0, 0.933 },
+    { 1025.8, 388.4, 8.2, 0.84 },
+    { 1358.7, 330.3, 8.2, 0.251 },
+    { 1462.6, 396.2, 10.3, 0.437 },
+    { 1230.4, 400.6, 8.2, 0.635 },
+    { 2269.4, 145.7, 7.5, 0.629 },
+    { 2114.9, 331.9, 7.5, 0.214 },
+    { 1113.2, 154.8, 7.8, 0.073 },
+    { 1077.1, 34.7, 9.0, 0.495 },
+    { 1115, 28, 10, 0.1 },
+    { 2290, 36, 9, 0.55 },
+    { 1125, 150, 8, 0.8 },
+    { 2275, 150, 9, 0.3 },
+    { 1190, 238, 8, 0.65 },
+    { 2210, 240, 8, 0.05 },
+    { 1330, 345, 9, 0.4 },
+    { 1990, 350, 10, 0.9 },
+    { 1460, 372, 7, 0.2 },
+    { 2140, 320, 8, 0.72 },
+    { 1650, 12, 7, 0.47 },
+    { 1880, 236, 6, 0.15 },
+}
+
+-- Shooting stars: sprite suffix, start and end of the path (art pixels),
+-- when it starts in the loop and how long it takes to cross (seconds).
+local BANNER_SHOOTERS = {
+    { suffix = "_shoot1", x0 = 1150, y0 = 15, x1 = 1000, y1 = 95, start = 0.36, dur = 1.44 },
+    { suffix = "_shoot2", x0 = 2330, y0 = 10, x1 = 2190, y1 = 70, start = 3.24, dur = 1.44 },
+}
+
+-- Adds an Alpha animation from a to b over dur seconds to group, playing
+-- in the given order step.
+local function AddFade(group, order, a, b, dur, smoothing, delay)
+    local anim = group:CreateAnimation("Alpha")
+    anim:SetOrder(order)
+    anim:SetFromAlpha(a)
+    anim:SetToAlpha(b)
+    anim:SetDuration(math.max(dur, 0.01))
+    if smoothing then anim:SetSmoothing(smoothing) end
+    if delay then anim:SetStartDelay(delay) end
+    return anim
+end
+
+-- Creates an ADD-blended texture on frame from path, hidden (alpha 0)
+-- until its animation shows it.
+local function FxTexture(frame, path, sublevel)
+    local tex = frame:CreateTexture(nil, "ARTWORK", nil, sublevel)
+    if not pcall(tex.SetTexture, tex, path) then return nil end
+    tex:SetBlendMode("ADD")
+    tex:SetAlpha(0)
+    return tex
+end
+
+-- Builds the banner animation over banner (a texture on frame). The
+-- textures sit next to the banner art, so a host without them shows the
+-- still banner as before.
+function Hub:BuildBannerFX(frame, banner)
+    local base = self.bannerPath
+    -- WoW Forever builds use their own banner art and have no animation.
+    if type(base) ~= "string" or base:find("_Forever", 1, true) then return end
+    local scale = BANNER_WIDTH / BANNER_ART_W
+    local groups = {}
+
+    -- Places tex with its center at art pixel x, y, size pixels square.
+    local function Place(tex, x, y, w, h)
+        tex:SetSize(w, h or w)
+        tex:SetPoint("CENTER", banner, "TOPLEFT", x * scale, -y * scale)
+    end
+
+    -- Glow around the elf: always on, breathing between 75% and 100%.
+    local glow = FxTexture(frame, base .. "_glow", 1)
+    if glow then
+        glow:SetAllPoints(banner)
+        glow:SetTexCoord(0, 1, 0, BANNER_TEX_BOTTOM)
+        glow:SetAlpha(0.75)
+        local g = glow:CreateAnimationGroup()
+        g:SetLooping("REPEAT")
+        AddFade(g, 1, 0.75, 1, FX_LOOP / 2, "IN_OUT")
+        AddFade(g, 2, 1, 0.75, FX_LOOP / 2, "IN_OUT")
+        groups[#groups + 1] = g
+    end
+
+    -- Star dust: three layers, each swelling and fading in its own third
+    -- of the loop.
+    for i = 1, 3 do
+        local dust = FxTexture(frame, base .. "_dust" .. i, 2)
+        if dust then
+            dust:SetAllPoints(banner)
+            dust:SetTexCoord(0, 1, 0, BANNER_TEX_BOTTOM)
+            local g = dust:CreateAnimationGroup()
+            g:SetLooping("REPEAT")
+            local wait = (i - 1) * DUST_LOOP / 3
+            AddFade(g, 1, 0, 0, wait)
+            AddFade(g, 2, 0, 0.9, DUST_FADE, "IN_OUT")
+            AddFade(g, 3, 0.9, 0, DUST_FADE, "IN_OUT")
+            AddFade(g, 4, 0, 0, DUST_LOOP - wait - 2 * DUST_FADE)
+            groups[#groups + 1] = g
+        end
+    end
+
+    -- Twinkles: each fades in and out once a loop, at its own moment.
+    local twinkleFade = 1.4
+    for _, t in ipairs(BANNER_TWINKLES) do
+        local star = FxTexture(frame, base .. "_star", 3)
+        if star then
+            Place(star, t[1], t[2], math.max(5, t[3] * 1.7 * scale))
+            local g = star:CreateAnimationGroup()
+            g:SetLooping("REPEAT")
+            local wait = t[4] * (FX_LOOP - 2 * twinkleFade)
+            AddFade(g, 1, 0, 0, wait)
+            AddFade(g, 2, 0, 0.7, twinkleFade, "IN_OUT")
+            AddFade(g, 3, 0.7, 0, twinkleFade, "IN_OUT")
+            AddFade(g, 4, 0, 0, FX_LOOP - wait - 2 * twinkleFade)
+            groups[#groups + 1] = g
+        end
+    end
+
+    -- Shooting stars: the sprite is drawn along its own path, head forward;
+    -- it slides from the start of its path to the end while fading in and
+    -- out.
+    for _, s in ipairs(BANNER_SHOOTERS) do
+        local shoot = FxTexture(frame, base .. s.suffix, 4)
+        if shoot then
+            -- The sprite is 128 pixels wide in its file and covers about
+            -- 109 art pixels; its head sits 40 file pixels ahead of center.
+            local size = 109 * scale
+            local dx, dy = s.x1 - s.x0, s.y1 - s.y0
+            local len = math.sqrt(dx * dx + dy * dy)
+            local back = 40 / 128 * 109
+            Place(shoot, s.x0 - dx / len * back, s.y0 - dy / len * back, size)
+            local g = shoot:CreateAnimationGroup()
+            g:SetLooping("REPEAT")
+            AddFade(g, 1, 0, 0, s.start)
+            local move = g:CreateAnimation("Translation")
+            move:SetOrder(2)
+            move:SetOffset(dx * scale, -dy * scale)
+            move:SetDuration(s.dur)
+            AddFade(g, 2, 0, 0.65, 0.25)
+            AddFade(g, 2, 0.65, 0, 0.4, nil, s.dur - 0.4)
+            AddFade(g, 3, 0, 0, FX_LOOP - s.start - s.dur)
+            groups[#groups + 1] = g
+        end
+    end
+
+    self.bannerFX = groups
+    -- Plays everything whenever the window shows.
+    local function PlayAll()
+        for _, g in ipairs(groups) do
+            if not g:IsPlaying() then g:Play() end
+        end
+    end
+    frame:HookScript("OnShow", PlayAll)
+    PlayAll()
+end
+
 -- Creates the window and its contents.
 function Hub:Build()
     local bannerSpace = self.bannerPath and (BANNER_HEIGHT + BANNER_GAP) or 0
@@ -416,6 +596,9 @@ function Hub:Build()
         pcall(banner.SetTexture, banner, self.bannerPath)
         banner:SetTexCoord(0, 1, 0, BANNER_TEX_BOTTOM)
         self.banner = banner
+        -- The animation is extra: if anything in it fails, the still
+        -- banner stays.
+        pcall(self.BuildBannerFX, self, frame, banner)
     end
 
     local closeBtn = Button(frame, 60, 20, "Close")
@@ -721,7 +904,7 @@ end
 -- The words after /nyx move and the NyxStudio tool each one moves.
 local MOVE_TOOLS = {
     cb = { key = "castbar", tool = "Cast Bar", label = "the Cast Bar" },
-    cdm = { key = "cooldowns", tool = "Buffs & Cooldowns", label = "the Buffs & Cooldowns tracker bars" },
+    cdm = { key = "cooldowns", tool = "Trackers", label = "the trackers" },
     rb = { key = "resources", tool = "Resource Bars", label = "the Resource Bars" },
     themes = { key = "themes", tool = "Themes", label = "your Themes pieces" },
 }
@@ -729,7 +912,7 @@ local MOVE_TOOLS = {
 -- Prints the list of /nyx commands.
 function Hub:PrintHelp()
     Say("/nyx opens or closes this window.")
-    Say("/nyx move turns Move mode on or off for everything NyxStudio shows. Add cb (Cast Bar), cdm (Buffs & Cooldowns tracker bars), rb (Resource Bars) or themes (Themes pieces) to move only that. The same command again locks it.")
+    Say("/nyx move turns Move mode on or off for everything NyxStudio shows. Add cb (Cast Bar), cdm (trackers), rb (Resource Bars) or themes (Themes pieces) to move only that. The same command again locks it.")
     Say("/nyx menu turns the NyxNexus button in the game menu (Escape) off or on.")
     for _, key in ipairs({ "welcome", "news", "tour" }) do
         local c = type(self.commands) == "table" and self.commands[key]

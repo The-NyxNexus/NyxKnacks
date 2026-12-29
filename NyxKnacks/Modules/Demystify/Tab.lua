@@ -1,5 +1,5 @@
 -- NyxKnacks/Modules/Demystify/Tab.lua
--- Last updated: November 15, 2026 9:13pm Pacific
+-- Last updated: December 28, 2026 11:06pm Pacific
 --
 -- The Demystify tab of the NyxKnacks window: the setting that opens the
 -- copy box by itself on a new error, the error history newest first (a
@@ -14,11 +14,13 @@ local UI = NK.UI
 -- Layout
 --------------------------------------------------------------------------
 
-local PAGE_WIDTH = 590
-local ROW_HEIGHT = 18
+local PAGE_WIDTH = NK.PAGE_WIDTH
+local ROW_HEIGHT = 22
 local VISIBLE_ROWS = 13
--- Longest error text shown on one row before it is cut short with "...".
+-- Longest error text before it is cut short with "...", and how long a
+-- list row's whole text can be.
 local SHORT_LENGTH = 70
+local ROW_LENGTH = 96
 
 AL.VISIBLE_ROWS = VISIBLE_ROWS
 
@@ -87,7 +89,7 @@ local function RefreshTab()
             local source = tostring(entry.addon or entry.file or "?")
             -- The date, count and source take room from the message, so the
             -- whole row fits on one line.
-            local room = SHORT_LENGTH - #source - (entry.date and 7 or 0) - ((entry.count or 1) > 1 and 5 or 0) + 12
+            local room = ROW_LENGTH - #source - (entry.date and 7 or 0) - ((entry.count or 1) > 1 and 5 or 0)
             row.text:SetText(("|cff888888%s|r  |cffffcc00%s|r  %s%s"):format(when, source, times, ShortMessage(entry.raw, math.max(20, room))))
             row:Show()
         else
@@ -95,6 +97,8 @@ local function RefreshTab()
             row:Hide()
         end
     end
+
+    ui.scrollBar:Update(scrollOffset, VISIBLE_ROWS, #entries)
 
     if #entries == 0 then
         ui.listNote:SetText("No errors caught yet.")
@@ -146,16 +150,16 @@ AL.ConfirmClear = ConfirmClear
 -- copy box with keyboard focus.
 local function MakeRow(parent, index)
     local row = CreateFrame("Button", nil, parent)
-    row:SetSize(PAGE_WIDTH, ROW_HEIGHT)
+    row:SetSize(PAGE_WIDTH - UI.SCROLL_BAR_ROOM, ROW_HEIGHT)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
 
     local highlight = row:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints(row)
-    highlight:SetColorTexture(1, 1, 1, 0.08)
+    UI.GradTex(highlight, 0.16, 0.02)
 
     row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.text:SetWidth(PAGE_WIDTH - 8)
+    row.text:SetWidth(PAGE_WIDTH - UI.SCROLL_BAR_ROOM - 8)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
 
@@ -220,22 +224,20 @@ local function BuildPage(p)
     ui.quietCheck = UI.Check(p, "Save errors quietly (no chat lines or copy box); look through them here later", IsQuietOn, SetQuiet)
     ui.quietCheck:SetPoint("TOPLEFT", ui.noticeCheck, "BOTTOMLEFT", 0, -6)
 
-    ui.lastButton = UI.Button(p, 140, 22, "Open latest error")
+    ui.lastButton = UI.Button(p, 140, 24, "Open latest error")
     ui.lastButton:SetPoint("TOPLEFT", ui.quietCheck, "BOTTOMLEFT", 0, -12)
     ui.lastButton:SetScript("OnClick", function() AL.ShowLast() end)
 
-    ui.clearButton = UI.Button(p, 140, 22, "Clear history")
+    ui.clearButton = UI.Button(p, 140, 24, "Clear history...")
     ui.clearButton:SetPoint("LEFT", ui.lastButton, "RIGHT", 8, 0)
     ui.clearButton:SetScript("OnClick", function() ConfirmClear() end)
+    UI.Tooltip(ui.clearButton, "Clear history", "Asks first, then empties the list below.")
 
-    local header = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    header:SetPoint("TOPLEFT", ui.lastButton, "BOTTOMLEFT", 0, -14)
-    header:SetWidth(PAGE_WIDTH)
-    header:SetJustifyH("LEFT")
-    header:SetText("Recent errors, newest first, with how many times each happened. Click one to open it in the copy box.")
+    local header = UI.Section(p, ui.lastButton, "Recent errors", PAGE_WIDTH)
+    local how = UI.Text(p, header, "Newest first, with how many times each happened. Click one to open it in the copy box.", PAGE_WIDTH, UI.SECTION_GAP)
 
     local list = CreateFrame("Frame", nil, p)
-    list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -6)
+    list:SetPoint("TOPLEFT", how, "BOTTOMLEFT", 0, -4)
     list:SetSize(PAGE_WIDTH, ROW_HEIGHT * VISIBLE_ROWS)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(_, delta)
@@ -245,10 +247,13 @@ local function BuildPage(p)
     for i = 1, VISIBLE_ROWS do
         rows[i] = MakeRow(list, i)
     end
+    ui.scrollBar = UI.ScrollBar(list, function(offset)
+        scrollOffset = offset
+        RefreshTab()
+    end)
 
-    ui.listNote = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    ui.listNote:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 4, -4)
-    ui.listNote:SetText("")
+    ui.listNote = UI.Label(p, "", nil, UI.MUTED, PAGE_WIDTH)
+    ui.listNote:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -4)
 end
 
 -- Returns the page (nil until the tab is first shown), its widgets and its

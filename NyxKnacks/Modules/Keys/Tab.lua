@@ -1,5 +1,5 @@
 -- NyxKnacks/Modules/Keys/Tab.lua
--- Last updated: December 7, 2026 12:20am Pacific
+-- Last updated: December 28, 2026 11:06pm Pacific
 --
 -- The Key Advisor tab in the NyxKnacks window: buttons to refresh the
 -- keys, suggest one or pick one at random, a row per key in the party,
@@ -14,8 +14,8 @@ local Tab = {}
 KA.Tab = Tab
 
 local MAX_ROWS = 5
-local ROW_HEIGHT = 20
-local PAGE_TEXT_WIDTH = 590
+local ROW_HEIGHT = 22
+local PAGE_TEXT_WIDTH = NK.PAGE_WIDTH
 
 local LIB_HINT = "To see your party's keys, install Details! Only your own key is shown."
 local DEPENDENCY_LINE = "Needs Details! to see your party's keys."
@@ -89,45 +89,49 @@ function Tab.Build(page)
 
     -- Permanent dependency line, in gray under the description.
     local needs = UI.Text(page, desc, DEPENDENCY_LINE, PAGE_TEXT_WIDTH, -6)
-    needs:SetTextColor(0.6, 0.6, 0.6)
+    needs:SetTextColor(unpack(UI.MUTED))
     Tab.dependencyLine = needs
 
     -- Everything below is stacked: each part is anchored under the one
     -- above it, so a longer text pushes the rest down instead of
     -- overlapping it.
-    local refresh = UI.Button(page, 120, 22, "Refresh keys")
+    local refresh = UI.Button(page, 120, 24, "Refresh keys")
     refresh:SetPoint("TOPLEFT", needs, "BOTTOMLEFT", 0, -12)
     refresh:SetScript("OnClick", function() KA.Refresh() end)
+    UI.Tooltip(refresh, "Refresh keys", "Asks your party for their keys again.")
     Tab.refreshButton = refresh
 
-    local suggest = UI.Button(page, 120, 22, "Suggest a key")
+    local suggest = UI.Button(page, 120, 24, "Suggest a key", true)
     suggest:SetPoint("TOPLEFT", refresh, "TOPRIGHT", 8, 0)
     suggest:SetScript("OnClick", function()
         KA.Suggest()
         Tab.Redraw()
     end)
+    UI.Tooltip(suggest, "Suggest a key", "Picks the key with the most points, or one at random when there is no clear winner. Points are explained at the bottom of the page.")
     Tab.suggestButton = suggest
 
-    local random = UI.Button(page, 120, 22, "Pick at random")
+    local random = UI.Button(page, 120, 24, "Pick at random")
     random:SetPoint("TOPLEFT", suggest, "TOPRIGHT", 8, 0)
     random:SetScript("OnClick", function()
         KA.Random()
         Tab.Redraw()
     end)
+    UI.Tooltip(random, "Pick at random", "Picks any one of the keys listed.")
     Tab.randomButton = random
 
     -- Key table: a heading row and one row per key. A party has at most
     -- five keys.
+    local keysTitle = UI.Section(page, refresh, "Keys in your party", PAGE_TEXT_WIDTH)
     local tableFrame = CreateFrame("Frame", nil, page)
-    tableFrame:SetPoint("TOPLEFT", refresh, "BOTTOMLEFT", 0, -14)
+    tableFrame:SetPoint("TOPLEFT", keysTitle, "BOTTOMLEFT", 0, UI.SECTION_GAP)
     tableFrame:SetSize(PAGE_TEXT_WIDTH, (MAX_ROWS + 1) * ROW_HEIGHT)
     local columns = {
-        { "Owner", 0, 125 }, { "Dungeon", 130, 190 }, { "Level", 325, 40 }, { "Score", 370, 60 },
-        { "Gear", 435, 45 }, { "Crests", 485, 50 }, { "Points", 540, 50 },
+        { "Owner", 0, 150 }, { "Dungeon", 155, 235 }, { "Level", 395, 50 }, { "Score", 450, 70 },
+        { "Gear", 525, 55 }, { "Crests", 585, 60 }, { "Points", 650, 60 },
     }
     for _, col in ipairs(columns) do
         local fs = Cell(tableFrame, col[2], col[3], 0)
-        fs:SetTextColor(0.6, 0.6, 0.6)
+        fs:SetTextColor(unpack(UI.MUTED))
         fs:SetText(col[1])
     end
     Tab.rows = {}
@@ -146,13 +150,12 @@ function Tab.Build(page)
     Tab.empty = Cell(tableFrame, 0, PAGE_TEXT_WIDTH, -ROW_HEIGHT)
 
     local membersNote = UI.Text(page, tableFrame, "", PAGE_TEXT_WIDTH, -6)
-    membersNote:SetTextColor(0.7, 0.7, 0.7)
     Tab.membersNote = membersNote
 
     -- The LibOpenRaid hint is empty when the library is present, so it
     -- takes no space.
     local hint = UI.Text(page, membersNote, "", PAGE_TEXT_WIDTH, -6)
-    hint:SetTextColor(1, 0.82, 0)
+    hint:SetTextColor(unpack(UI.GOLD))
     Tab.hint = hint
 
     local result = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -161,21 +164,23 @@ function Tab.Build(page)
     result:SetJustifyH("LEFT")
     Tab.result = result
 
-    local tell = UI.Button(page, 120, 22, "Tell my party")
+    local tell = UI.Button(page, 120, 24, "Tell my party")
     tell:SetPoint("TOPLEFT", result, "BOTTOMLEFT", 0, -10)
     tell:SetScript("OnClick", function() KA.TellParty() end)
+    UI.Tooltip(tell, "Tell my party", "Puts the line above in party chat.")
     Tab.tellButton = tell
 
-    local report = UI.Button(page, 150, 22, "Send report to party")
+    local report = UI.Button(page, 150, 24, "Send report to party")
     report:SetPoint("TOPLEFT", tell, "TOPRIGHT", 8, 0)
     report:SetScript("OnClick", function() KA.SendReport() end)
+    UI.Tooltip(report, "Send report to party", "Puts a short line for each key in party chat.")
     Tab.reportButton = report
 
     local planned = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     planned:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 2)
     planned:SetWidth(PAGE_TEXT_WIDTH)
     planned:SetJustifyH("LEFT")
-    planned:SetTextColor(0.6, 0.6, 0.6)
+    planned:SetTextColor(unpack(UI.MUTED))
     planned:SetText("Points: each person adds 1 for score (would beat their best run), 1 for gear (item level under the key's loot or Great Vault reward) and 1 for crests (still needs the crest the key gives).")
     Tab.planned = planned
 

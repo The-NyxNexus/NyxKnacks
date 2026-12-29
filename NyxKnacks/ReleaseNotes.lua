@@ -1,5 +1,5 @@
 -- NyxKnacks/ReleaseNotes.lua
--- Last updated: December 7, 2026 12:33am Pacific
+-- Last updated: December 29, 2026 10:50am Pacific
 --
 -- What changed in each version, for players. NyxNexus's what's new
 -- window (NyxGuide.lua) shows the entries newer than the version a player
@@ -10,6 +10,16 @@
 local ADDON_NAME, NK = ...
 
 NK.ReleaseNotes = {
+    -- 1.0.1 was never released, so its line is in 1.1.0.
+    {
+        version = "1.1.0",
+        date = "December 29, 2026",
+        new = {
+            "A refreshed window that matches NyxStudio: more room, a Home page with a card for each helper, and clearer tabs, lists and menus.",
+            "NyxKnacks stays open when you open your talents, spellbook or another game window. Escape closes one thing at a time.",
+            "The NyxNexus banner is animated: a soft glow, drifting star dust, twinkling stars and the odd shooting star.",
+        },
+    },
     {
         version = "1.0.0",
         date = "December 7, 2026",

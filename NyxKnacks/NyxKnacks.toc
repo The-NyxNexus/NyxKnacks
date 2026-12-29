@@ -1,10 +1,10 @@
-# Last updated: December 7, 2026 12:33am Pacific
+# Last updated: December 29, 2026 10:50am Pacific
 ## Interface: 120100, 120105, 120107
 ## Title: |cfff6d98eNyx|r|cffe0a86aKn|r|cffd48a96ac|r|cffb496e6ks|r
 ## Notes: Small helpers in one window: Talent Alert, Macro Spell Fix, Feast and Cauldron Timer, Crest Quest, Demystify and Key Advisor. |cffaaaaaaSlash: /knacks or /nyx|r
 ## Author: Nyx
 ## IconTexture: Interface\AddOns\NyxKnacks\Art\NyxKnacks_icon
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: NyxKnacksDB, NyxKnacksTalentDB, NyxKnacksDemystifyDB
 ## SavedVariablesPerCharacter: NyxKnacksFeastCharDB, NyxKnacksCrestCharDB, NyxKnacksMacroCharDB
 ## X-Curse-Project-Name: NyxKnacks

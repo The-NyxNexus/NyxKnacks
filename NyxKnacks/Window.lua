@@ -1,9 +1,9 @@
 -- NyxKnacks/Window.lua
--- Last updated: December 7, 2026 12:20am Pacific
+-- Last updated: December 28, 2026 11:26pm Pacific
 --
--- The NyxKnacks main window: a column of tab buttons on the left (Home
--- first, then one per module) and the selected tab's page on the right.
--- The Home tab turns modules on or off and opens their tabs. The window is
+-- The NyxKnacks main window: a menu on the left (Home, then one line per
+-- module) and the selected tab's page on the right. The Home tab has a
+-- card per module that opens its tab and turns it on or off. The window is
 -- built the first time it is opened and remembers its position and the
 -- tab shown last. This file also connects NyxKnacks to NyxNexus, the
 -- window opened with /nyx (NyxHub.lua).
@@ -20,21 +20,29 @@ NK.Window = Window
 -- of the tab column.
 --------------------------------------------------------------------------
 
-local WINDOW_WIDTH = 840
-local WINDOW_HEIGHT = 480
 local TITLE_HEIGHT = 30
-local NAV_WIDTH = 200
-local NAV_BUTTON_HEIGHT = 24
-local NAV_GAP = 4
-local PAGE_WIDTH = 600
-local PAGE_HEIGHT = 420
-local HUB_BUTTON_WIDTH = 200
--- The Home page banner spans the page. The art is 3336 by 536 and fills the
--- top 165 rows of a 1024 by 256 texture.
-local HUB_BANNER_WIDTH = PAGE_WIDTH
-local HUB_BANNER_HEIGHT = math.floor(PAGE_WIDTH * 536 / 3336 + 0.5)
+-- The menu is a little wider than NyxStudio's (176), so the longest name,
+-- Feast and Cauldron Timer, fits.
+local NAV_WIDTH, NAV_BUTTON_HEIGHT, NAV_GAP = 200, 28, 2
+local PAGE_X, PAGE_WIDTH, PAGE_HEIGHT = 224, NK.PAGE_WIDTH, NK.PAGE_HEIGHT
+local WINDOW_WIDTH, WINDOW_HEIGHT = PAGE_X + PAGE_WIDTH + 12, PAGE_HEIGHT + 42 + 10
+-- The Home page banner, in the page's top right corner. The art is 3336 by
+-- 536 and fills the top 165 rows of a 1024 by 256 texture.
+local BANNER_WIDTH = 300
+local BANNER_HEIGHT = math.floor(BANNER_WIDTH * 536 / 3336 + 0.5)
 local BANNER_TEX_BOTTOM = 165 / 256
-local HUB_ROW_GAP = 12
+-- The Home page's cards, two to a row.
+local CARD_GAP, CARD_H = 12, 104
+local CARD_W = math.floor((PAGE_WIDTH - CARD_GAP) / 2)
+-- The picture on each module's card, one of the game's icons.
+local CARD_ICONS = {
+    talent = "Interface\\Icons\\Ability_Marksmanship",
+    macro = "Interface\\Icons\\INV_Misc_Wrench_01",
+    feast = "Interface\\Icons\\INV_Misc_Food_15",
+    crest = "Interface\\Icons\\INV_Shield_06",
+    demystify = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    keys = "Interface\\Icons\\INV_Misc_Key_03",
+}
 
 -- Returns the path of a texture in the Art folder; in World of Warcraft:
 -- Forever it is the version of the art whose name ends in _Forever.
@@ -307,14 +315,57 @@ end
 -- Building the window
 --------------------------------------------------------------------------
 
--- Creates the window: frame, title strip, Close button, tab column and
--- page area. Pages are created later, the first time each tab is shown.
+-- Creates one line of the menu: its name at the left; the chosen one has a
+-- gold wash and a gradient bar at its left edge.
+local function NavButton(parent, label)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(NAV_WIDTH, NAV_BUTTON_HEIGHT)
+    local wash = b:CreateTexture(nil, "BACKGROUND")
+    UI.GradTex(wash, 0.24, 0.03)
+    wash:SetAllPoints()
+    local bar = b:CreateTexture(nil, "ARTWORK")
+    UI.GradTex(bar, 1, 1, "VERTICAL")
+    bar:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+    bar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+    bar:SetWidth(3)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetPoint("LEFT", b, "LEFT", 14, 0)
+    b:SetFontString(fs)
+    b:SetText(label)
+    b.wash, b.bar = wash, bar
+    local function Draw(self, over)
+        if self.selected or over then
+            self.wash:Show()
+            fs:SetTextColor(1, 1, 1)
+        else
+            self.wash:Hide()
+            fs:SetTextColor(0.78, 0.78, 0.82)
+        end
+        self.wash:SetAlpha(self.selected and 1 or 0.45)
+        if self.selected then self.bar:Show() else self.bar:Hide() end
+    end
+    function b:SetSelected(on)
+        self.selected = on and true or false
+        Draw(self, false)
+    end
+    b:SetScript("OnEnter", function(self) Draw(self, true) end)
+    b:SetScript("OnLeave", function(self) Draw(self, false) end)
+    b:SetSelected(false)
+    return b
+end
+
+-- Creates the window: frame, title strip, Close button, menu and page
+-- area. Pages are created later, the first time each tab is shown.
 function Window:Build()
     local frame = CreateFrame("Frame", "NyxKnacksFrame", UIParent, "BackdropTemplate")
     frame:SetSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame:SetFrameStrata("DIALOG")
     -- Clicking the window or showing it brings it in front of other windows.
     frame:SetToplevel(true)
+    -- The whole window takes the mouse, so a click or the wheel on an empty
+    -- part of it never reaches the game world behind it.
+    frame:EnableMouse(true)
+    pcall(frame.EnableMouseWheel, frame, true)
     frame:HookScript("OnShow", frame.Raise)
     -- Closing the window takes every helper out of edit mode.
     frame:HookScript("OnHide", function() NK:EndEditMode() end)
@@ -325,15 +376,9 @@ function Window:Build()
     self.frame = frame
     self:RestorePosition()
 
-    -- Escape closes the window. UISpecialFrames is the game's own list of
-    -- windows Escape closes; the name is added to it, never replacing it.
-    if type(UISpecialFrames) == "table" then
-        local listed = false
-        for _, name in ipairs(UISpecialFrames) do
-            if name == "NyxKnacksFrame" then listed = true end
-        end
-        if not listed then table.insert(UISpecialFrames, "NyxKnacksFrame") end
-    end
+    -- Escape closes the window; opening the talents or the spellbook
+    -- doesn't (see UI.CloseOnEscape in Core.lua).
+    UI.CloseOnEscape(frame)
 
     -- The title strip is the drag handle for moving the window. It stops
     -- short of the right edge so that it does not take the Close button's
@@ -341,7 +386,7 @@ function Window:Build()
     local titleBar = CreateFrame("Frame", nil, frame)
     titleBar:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
     titleBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -80, -1)
-    titleBar:SetHeight(TITLE_HEIGHT)
+    titleBar:SetHeight(TITLE_HEIGHT - 2)
     titleBar:EnableMouse(true)
     titleBar:RegisterForDrag("LeftButton")
     titleBar:SetScript("OnDragStart", function() frame:StartMoving() end)
@@ -351,10 +396,11 @@ function Window:Build()
     end)
     self.titleBar = titleBar
 
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -9)
-    title:SetText(UI.GradientText("NyxKnacks"))
+    local title = UI.At(UI.Label(frame, UI.GradientText("NyxKnacks"), "GameFontNormal"), frame, 12, -9)
     self.title = title
+    local tag = UI.Label(frame, "Small helpers in one window", nil, UI.MUTED)
+    tag:SetPoint("LEFT", title, "RIGHT", 10, 0)
+    self.tag = tag
 
     local closeBtn = UI.Button(frame, 60, 20, "Close")
     closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -5)
@@ -362,21 +408,31 @@ function Window:Build()
     closeBtn:SetScript("OnClick", function() Window:Hide() end)
     self.closeButton = closeBtn
 
-    -- Tab column: one flat button per tab, top to bottom.
+    local line = frame:CreateTexture(nil, "ARTWORK")
+    UI.GradTex(line, 0.8, 0.8)
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -TITLE_HEIGHT)
+    line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -TITLE_HEIGHT)
+
+    -- The menu: Home, a heading, then one line per module.
     self.navButtons = {}
     local y = -(TITLE_HEIGHT + 10)
     for _, tab in ipairs(self:TabList()) do
-        local btn = UI.Button(frame, NAV_WIDTH, NAV_BUTTON_HEIGHT, tab.label)
+        local btn = NavButton(frame, tab.label)
         btn:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, y)
         btn:SetScript("OnClick", function() Window:SelectTab(tab.key) end)
         self.navButtons[tab.key] = btn
         y = y - (NAV_BUTTON_HEIGHT + NAV_GAP)
+        if tab.key == "hub" then
+            self.navHead = UI.At(UI.Label(frame, "HELPERS", nil, UI.MUTED), frame, 20, y - 10)
+            y = y - 30
+        end
     end
 
-    -- Page area to the right of the tab column. Each tab's page and
-    -- notice are children of it.
+    -- Page area to the right of the menu. Each tab's page and notice are
+    -- children of it.
     local area = CreateFrame("Frame", nil, frame)
-    area:SetPoint("TOPLEFT", frame, "TOPLEFT", NAV_WIDTH + 24, -(TITLE_HEIGHT + 12))
+    area:SetPoint("TOPLEFT", frame, "TOPLEFT", PAGE_X, -(TITLE_HEIGHT + 12))
     area:SetSize(PAGE_WIDTH, PAGE_HEIGHT)
     self.area = area
 
@@ -409,7 +465,7 @@ function Window:ShowNotice(key, label, message)
         notice:SetPoint("TOPLEFT", self.area, "TOPLEFT", 0, 0)
         notice:SetSize(PAGE_WIDTH, PAGE_HEIGHT)
         notice.heading = UI.Heading(notice, label)
-        notice.message = UI.Text(notice, notice.heading, "", PAGE_WIDTH - 20, -10)
+        notice.message = UI.At(UI.Label(notice, "", nil, nil, PAGE_WIDTH - 20), notice, 0, -34)
         self.notices[key] = notice
     end
     notice.message:SetText(message)
@@ -440,9 +496,8 @@ function Window:SelectTab(key)
     self.current = key
     NK:GetDB().lastTab = key
 
-    for k, btn in pairs(self.navButtons) do
-        pcall(btn.SetBackdropColor, btn, unpack(k == key and UI.SELECTED_BG or UI.BUTTON_BG))
-    end
+    UI.CloseMenu()
+    for k, btn in pairs(self.navButtons) do btn:SetSelected(k == key) end
     for _, page in pairs(self.pages) do page:Hide() end
     for _, notice in pairs(self.notices) do notice:Hide() end
 
@@ -462,7 +517,7 @@ function Window:SelectTab(key)
         if NK:IsEnabled(key) then
             self:ShowNotice(key, label, label .. " turns on after /reload.")
         else
-            self:ShowNotice(key, label, label .. " is turned off. Turn it on from the Home tab, then type /reload.")
+            self:ShowNotice(key, label, label .. " is turned off. Turn it on from Home, then type /reload.")
         end
         return
     end
@@ -488,118 +543,84 @@ end
 
 --------------------------------------------------------------------------
 -- Home tab
--- The NyxKnacks banner, one row per module (a button that
--- opens the module's tab, its description and an On checkbox) and a
--- footer with the version, the last-updated time, NyxNexus and Dev Tools.
+-- The NyxKnacks banner, a card per module (its name and description; a
+-- click opens its tab) with an On checkbox, and a footer with the version,
+-- the last-updated time, the tour, NyxNexus and Dev Tools.
 --------------------------------------------------------------------------
+
+-- Creates module m's card at x, y: a picture, its name and what it does.
+-- A click opens its tab. The On checkbox sits in its top right corner.
+local function Card(page, x, y, m)
+    local c = UI.At(CreateFrame("Button", nil, page, "BackdropTemplate"), page, x, y)
+    c:SetSize(CARD_W, CARD_H)
+    UI.Flat(c, UI.PANEL_BG, UI.PANEL_BORDER)
+    local icon = c:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(44, 34)
+    icon:SetPoint("TOPLEFT", c, "TOPLEFT", 14, -16)
+    pcall(icon.SetTexture, icon, CARD_ICONS[m.key])
+    icon:SetTexCoord(0.08, 0.92, 0.175, 0.825)
+    local title = UI.Label(c, m.label, "GameFontHighlight")
+    title:SetPoint("TOPLEFT", c, "TOPLEFT", 72, -16)
+    local desc = UI.Label(c, m.desc or "", nil, UI.LABEL, CARD_W - 72 - 16)
+    desc:SetPoint("TOPLEFT", c, "TOPLEFT", 72, -38)
+    c:SetScript("OnEnter", function(self) pcall(self.SetBackdropBorderColor, self, UI.HoverColor()) end)
+    c:SetScript("OnLeave", function(self) pcall(self.SetBackdropBorderColor, self, unpack(UI.PANEL_BORDER)) end)
+    c:SetScript("OnClick", function() Window:SelectTab(m.key) end)
+
+    local check = UI.Check(c, "On",
+        function() return NK:IsEnabled(m.key) end,
+        function(state)
+            NK:SetEnabled(m.key, state)
+            NK.Print(m.label .. " will turn " .. (state and "on" or "off") .. " after /reload.")
+        end)
+    check:SetPoint("TOPLEFT", c, "TOPRIGHT", -52, -14)
+    UI.Tooltip(check, "On", "Turns " .. m.label .. " on or off after /reload. A helper that is off does nothing at all, and its settings are kept.")
+    return { button = c, title = title, icon = icon, desc = desc, check = check }
+end
 
 -- Creates the Home page's contents.
 function Window:BuildHub(page)
-    -- The NyxKnacks banner art across the top of the page.
+    UI.At(UI.Label(page, "What would you like help with?", "GameFontHighlightLarge"), page, 0, -4)
+    UI.At(UI.Label(page, "Pick one to see its settings.", nil, UI.LABEL), page, 0, -28)
     local banner = page:CreateTexture(nil, "ARTWORK")
-    banner:SetSize(HUB_BANNER_WIDTH, HUB_BANNER_HEIGHT)
-    banner:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+    banner:SetSize(BANNER_WIDTH, BANNER_HEIGHT)
+    banner:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, 2)
     pcall(banner.SetTexture, banner, ArtPath("NyxKnacks_banner"))
     banner:SetTexCoord(0, 1, 0, BANNER_TEX_BOTTOM)
     self.hubBanner = banner
 
     self.hubRows = {}
-    local y = -(HUB_BANNER_HEIGHT + 14)
-    for _, m in ipairs(NK.ModuleOrder) do
-        local btn = UI.Button(page, HUB_BUTTON_WIDTH, 22, UI.GradientText(m.label))
-        btn:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
-        btn:SetScript("OnClick", function() Window:SelectTab(m.key) end)
-
-        local desc = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        desc:SetPoint("TOPLEFT", btn, "TOPRIGHT", 10, -2)
-        desc:SetWidth(PAGE_WIDTH - HUB_BUTTON_WIDTH - 80)
-        desc:SetJustifyH("LEFT")
-        desc:SetText(m.desc or "")
-
-        local check = UI.Check(page, "On",
-            function() return NK:IsEnabled(m.key) end,
-            function(state)
-                NK:SetEnabled(m.key, state)
-                NK.Print(m.label .. " will turn " .. (state and "on" or "off") .. " after /reload.")
-            end)
-        check:SetPoint("TOPLEFT", page, "TOPLEFT", PAGE_WIDTH - 50, y - 3)
-
-        self.hubRows[m.key] = { button = btn, desc = desc, check = check }
-        -- Each row is as tall as its button or its wrapped description,
-        -- whichever is taller, so rows never crowd or drift apart.
-        local descHeight = desc.GetStringHeight and desc:GetStringHeight()
-        if type(descHeight) ~= "number" then descHeight = 0 end
-        y = y - (math.max(22, descHeight + 2) + HUB_ROW_GAP)
+    for i, m in ipairs(NK.ModuleOrder) do
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        self.hubRows[m.key] = Card(page, col * (CARD_W + CARD_GAP), -60 - row * (CARD_H + CARD_GAP), m)
     end
 
     -- Footer, along the bottom of the page: where to get help, the
-    -- version and the last-updated line.
-    local help = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    help:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 36)
-    help:SetText("Questions, ideas or a bug? Leave a comment on the NyxKnacks page on CurseForge.")
-    self.helpText = help
-    local version = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    version:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 18)
-    version:SetText(UI.GradientText("NyxKnacks v" .. tostring(NK.Version)))
-    self.versionText = version
+    -- version and the last-updated line, with the buttons at the right.
+    self.helpText = UI.At(UI.Label(page, "Questions, ideas or a bug? Leave a comment on the NyxKnacks page on CurseForge.", nil, UI.MUTED), page, 0, -(PAGE_HEIGHT - 48))
+    self.versionText = UI.At(UI.Label(page, UI.GradientText("NyxKnacks v" .. tostring(NK.Version))), page, 0, -(PAGE_HEIGHT - 30))
+    self.updatedText = UI.At(UI.Label(page, "", nil, UI.MUTED), page, 0, -(PAGE_HEIGHT - 14))
 
-    local updated = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    updated:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 2)
-    self.updatedText = updated
-
-    local dev = UI.Button(page, 100, 20, "Dev Tools")
-    dev:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 2)
+    local dev = UI.Button(page, 100, 22, "Dev Tools")
+    dev:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
     dev:SetScript("OnClick", function() NK.OpenBuilds() end)
-    dev:SetScript("OnEnter", function(self)
-        self:HoverOn()
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Dev Tools")
-        if NK.IsBuildsLoaded() then
-            GameTooltip:AddLine("Opens NyxBuilds, the window layout builder.", 1, 1, 1, true)
-        else
-            GameTooltip:AddLine("NyxBuilds isn't loaded on this character, so there is nothing to open.", 1, 0.4, 0.4, true)
-        end
-        GameTooltip:Show()
-    end)
-    dev:SetScript("OnLeave", function(self)
-        self:HoverOff()
-        if GameTooltip then GameTooltip:Hide() end
+    UI.Tooltip(dev, "Dev Tools", function()
+        if NK.IsBuildsLoaded() then return "Opens NyxBuilds, the window layout builder." end
+        return "NyxBuilds isn't loaded on this character, so there is nothing to open.", true
     end)
     self.devToolsButton = dev
 
-    local nyx = UI.Button(page, 100, 20, "NyxNexus")
-    nyx:SetPoint("BOTTOMRIGHT", dev, "BOTTOMLEFT", -8, 0)
-    local tour = UI.Button(page, 110, 20, "Take the tour")
-    tour:SetPoint("BOTTOMRIGHT", nyx, "BOTTOMLEFT", -8, 0)
-    tour:SetScript("OnClick", function() if NyxGuide and NyxGuide.StartTour then NyxGuide:StartTour() end end)
-    tour:SetScript("OnEnter", function(self)
-        self:HoverOn()
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Take the tour")
-        GameTooltip:AddLine("Shows where everything is in NyxKnacks (and NyxStudio, if you have it), step by step. Also /nyx tour.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    tour:SetScript("OnLeave", function(self)
-        self:HoverOff()
-        if GameTooltip then GameTooltip:Hide() end
-    end)
-    self.tourButton = tour
+    local nyx = UI.Button(page, 100, 22, "NyxNexus")
+    nyx:SetPoint("RIGHT", dev, "LEFT", -8, 0)
     nyx:SetScript("OnClick", function() Window.OpenNyxHub() end)
-    nyx:SetScript("OnEnter", function(self)
-        self:HoverOn()
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("NyxNexus")
-        GameTooltip:AddLine("Opens NyxNexus (/nyx), which leads to NyxStudio and NyxKnacks.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    nyx:SetScript("OnLeave", function(self)
-        self:HoverOff()
-        if GameTooltip then GameTooltip:Hide() end
-    end)
+    UI.Tooltip(nyx, "NyxNexus", "Opens NyxNexus (/nyx), which leads to NyxStudio and NyxKnacks.")
     self.nyxHubButton = nyx
+
+    local tour = UI.Button(page, 110, 22, "Take the tour")
+    tour:SetPoint("RIGHT", nyx, "LEFT", -8, 0)
+    tour:SetScript("OnClick", function() if NyxGuide and NyxGuide.StartTour then NyxGuide:StartTour() end end)
+    UI.Tooltip(tour, "Take the tour", "Shows where everything is in NyxKnacks (and NyxStudio, if you have it), step by step. Also /nyx tour.")
+    self.tourButton = tour
 end
 
 -- Redraws the Home tab checkboxes, the NyxNexus and Dev Tools buttons and the
