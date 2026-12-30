@@ -1,5 +1,5 @@
 -- NyxKnacks/Window.lua
--- Last updated: December 28, 2026 11:26pm Pacific
+-- Last updated: December 29, 2026 10:30pm Pacific
 --
 -- The NyxKnacks main window: a menu on the left (Home, then one line per
 -- module) and the selected tab's page on the right. The Home tab has a
@@ -604,10 +604,7 @@ function Window:BuildHub(page)
     local dev = UI.Button(page, 100, 22, "Dev Tools")
     dev:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
     dev:SetScript("OnClick", function() NK.OpenBuilds() end)
-    UI.Tooltip(dev, "Dev Tools", function()
-        if NK.IsBuildsLoaded() then return "Opens NyxBuilds, the window layout builder." end
-        return "NyxBuilds isn't loaded on this character, so there is nothing to open.", true
-    end)
+    UI.Tooltip(dev, "Dev Tools", "Opens NyxBuilds, the window layout builder.")
     self.devToolsButton = dev
 
     local nyx = UI.Button(page, 100, 22, "NyxNexus")
@@ -623,17 +620,20 @@ function Window:BuildHub(page)
     self.tourButton = tour
 end
 
--- Redraws the Home tab checkboxes, the NyxNexus and Dev Tools buttons and the
--- last-updated line. Runs every time the Home tab is shown.
+-- Redraws the Home tab checkboxes, the NyxNexus and Dev Tools buttons (Dev
+-- Tools only shows with NyxBuilds loaded) and the last-updated line. Runs every time the Home tab is shown.
 function Window:RefreshHub()
     if self.hubRows then
         for _, row in pairs(self.hubRows) do row.check:Refresh() end
     end
     if self.devToolsButton then
-        if NK.IsBuildsLoaded() then
-            self.devToolsButton:Enable()
+        local loaded = NK.IsBuildsLoaded()
+        self.devToolsButton:SetShown(loaded)
+        self.nyxHubButton:ClearAllPoints()
+        if loaded then
+            self.nyxHubButton:SetPoint("RIGHT", self.devToolsButton, "LEFT", -8, 0)
         else
-            self.devToolsButton:Disable()
+            self.nyxHubButton:SetPoint("BOTTOMRIGHT", self.devToolsButton:GetParent(), "BOTTOMRIGHT", 0, 0)
         end
     end
     if self.nyxHubButton then

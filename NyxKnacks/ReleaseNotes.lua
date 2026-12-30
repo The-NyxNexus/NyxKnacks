@@ -1,5 +1,5 @@
 -- NyxKnacks/ReleaseNotes.lua
--- Last updated: December 29, 2026 10:50am Pacific
+-- Last updated: December 29, 2026 11:49pm Pacific
 --
 -- What changed in each version, for players. NyxNexus's what's new
 -- window (NyxGuide.lua) shows the entries newer than the version a player
@@ -10,6 +10,14 @@
 local ADDON_NAME, NK = ...
 
 NK.ReleaseNotes = {
+    {
+        version = "1.1.1",
+        date = "December 30, 2026",
+        fixed = {
+            "Ready for patch 12.2: the game no longer calls NyxKnacks out of date there.",
+            "The Dev Tools button, which had nothing to open, is gone from the Home page.",
+        },
+    },
     -- 1.0.1 was never released, so its line is in 1.1.0.
     {
         version = "1.1.0",
